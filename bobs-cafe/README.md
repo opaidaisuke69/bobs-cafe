@@ -1,16 +1,57 @@
-# React + Vite
+# Cafe BOBS - Full-Stack Café Management System
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A modern café management system with POS, Inventory, Production, QR Menu Ordering, Analytics, and Reporting.
 
-Currently, two official plugins are available:
+## Quick Start
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+### Frontend (React + Vite)
 
-## React Compiler
+```bash
+cd bobs-cafe
+npm install
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+### Backend (PHP)
 
-## Expanding the ESLint configuration
+1. Import the database schema:
+```bash
+mysql -u root -p < api/database/schema.sql
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+2. Configure database in `api/config/Database.php`
+
+3. Start PHP built-in server:
+```bash
+cd api
+php -S localhost:8000
+```
+
+### Default Credentials
+
+- Admin: `admin@cafebobs.com` / `password`
+- Staff: `staff@cafebobs.com` / `password`
+
+## Features
+
+- **Admin Panel**: Dashboard, Products, Categories, Inventory, Suppliers, Purchase Orders, Production, Disposal, Orders, Reports, AI Analytics, QR Generator, Settings
+- **Staff POS**: Modern cashier interface with cart, discounts, VAT, receipts
+- **Customer QR Ordering**: Scan QR → Browse Menu → Cart → Checkout (no registration)
+- **Kitchen Display**: Real-time order tracking with status updates
+
+## Tech Stack
+
+- Frontend: React 19, Vite, Tailwind CSS v4, TanStack Query, Framer Motion, Recharts, TensorFlow.js
+- Backend: PHP RESTful API with JWT auth
+- Database: MySQL
+
+## Routes
+
+| Path | Description |
+|------|-------------|
+| `/` | Landing page |
+| `/login` | Login |
+| `/admin` | Admin panel |
+| `/staff` | Staff POS |
+| `/kitchen` | Kitchen display |
+| `/menu` | Customer menu (QR target) |
