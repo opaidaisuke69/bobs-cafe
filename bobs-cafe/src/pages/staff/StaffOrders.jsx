@@ -43,6 +43,7 @@ export default function StaffOrders() {
                 className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 text-center"
               >
                 <span className="text-2xl font-bold text-blue-400">{order.order_number}</span>
+                <p className={`text-xs mt-1 ${order.payment_status === 'paid' ? 'text-green-400' : 'text-yellow-400'}`}>{order.payment_status === 'paid' ? '✓ Paid' : '⏳ Unpaid'}</p>
               </motion.div>
             ))}
             {preparingOrders.length === 0 && (
@@ -67,6 +68,7 @@ export default function StaffOrders() {
                 className="bg-green-500/10 border border-green-500/30 rounded-xl p-4 text-center animate-pulse"
               >
                 <span className="text-2xl font-bold text-green-400">{order.order_number}</span>
+                <p className={`text-xs mt-1 ${order.payment_status === 'paid' ? 'text-green-400' : 'text-yellow-400'}`}>{order.payment_status === 'paid' ? '✓ Paid' : '⏳ Unpaid'}</p>
               </motion.div>
             ))}
             {readyOrders.length === 0 && (

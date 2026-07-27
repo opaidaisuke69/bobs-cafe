@@ -43,11 +43,18 @@ class OrderController {
         $db->beginTransaction();
         try {
             $status = 'preparing';
-            $stmt = $db->prepare("INSERT INTO orders (order_number, order_type, table_number, subtotal, discount_percentage, discount_amount, vat_amount, total, payment_method, cash_received, change_amount, reference_number, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+            $paymentStatus = ($data['payment_method'] === 'Pending') ? 'pending' : 'paid';
+
+            // Validate required fields
+            if (empty($data['order_number']) || empty($data['items'])) {
+                throw new Exception('Missing order_number or items');
+            }
+
+            $stmt = $db->prepare("INSERT INTO orders (order_number, order_type, table_number, subtotal, discount_percentage, discount_amount, vat_amount, total, payment_method, payment_status, cash_received, change_amount, reference_number, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
             $stmt->execute([
-                $data['order_number'], $data['order_type'], $data['table_number'] ?? null,
+                $data['order_number'], $data['order_type'] ?? 'take_out', $data['table_number'] ?? null,
                 $data['subtotal'] ?? 0, $data['discount_percentage'] ?? 0, $data['discount_amount'] ?? 0,
-                $data['vat_amount'] ?? 0, $data['total'] ?? 0, $data['payment_method'] ?? 'Cash',
+                $data['vat_amount'] ?? 0, $data['total'] ?? 0, $data['payment_method'] ?? 'Cash', $paymentStatus,
                 $data['cash_received'] ?? null, $data['change_amount'] ?? null, $data['reference_number'] ?? null, $status
             ]);
             $orderId = $db->lastInsertId();
@@ -60,15 +67,16 @@ class OrderController {
             foreach ($data['items'] as $item) {
                 $itemStmt->execute([$orderId, $item['product_id'], $item['quantity'], $item['price']]);
 
-                // Deduct ingredients based on recipe
+                // Deduct ingredients based on recipe (skip if no recipe)
                 $recipeStmt->execute([$item['product_id']]);
-                foreach ($recipeStmt->fetchAll() as $recipe) {
+                $recipes = $recipeStmt->fetchAll();
+                foreach ($recipes as $recipe) {
                     $deductStmt->execute([$recipe['quantity'] * $item['quantity'], $recipe['ingredient_id']]);
                 }
             }
 
             // Generate receipt
-            $receiptNumber = 'RC-' . str_pad($orderId, 6, '0', STR_PAD_LEFT);
+            $receiptNumber = 'RC-' . date('ymd') . '-' . str_pad($orderId, 4, '0', STR_PAD_LEFT);
             $db->prepare("INSERT INTO receipts (order_id, receipt_number, created_at) VALUES (?, ?, NOW())")
                ->execute([$orderId, $receiptNumber]);
 
@@ -82,26 +90,13 @@ class OrderController {
         } catch (Exception $e) {
             $db->rollBack();
             http_response_code(500);
-            echo json_encode(['message' => 'Error creating order: ' . $e->getMessage()]);
+            echo json_encode(['message' => $e->getMessage()]);
         }
     }
 
     public function updateStatus($params) {
         $data = json_decode(file_get_contents('php://input'), true);
         $db = Database::getInstance()->getConnection();
-
-        // If trying to mark as completed, check if payment is done
-        if ($data['status'] === 'completed') {
-            $order = $db->prepare("SELECT payment_method FROM orders WHERE id = ?");
-            $order->execute([$params['id']]);
-            $row = $order->fetch();
-            if ($row && $row['payment_method'] === 'Pending') {
-                http_response_code(400);
-                echo json_encode(['message' => 'Cannot complete order. Payment is still pending.']);
-                return;
-            }
-        }
-
         $stmt = $db->prepare("UPDATE orders SET status = ?, updated_at = NOW() WHERE id = ?");
         $stmt->execute([$data['status'], $params['id']]);
         echo json_encode(['message' => 'Order status updated']);
@@ -116,7 +111,7 @@ class OrderController {
             return;
         }
 
-        $stmt = $db->prepare("SELECT o.* FROM orders o WHERE o.table_number = ? AND (o.payment_method IN ('Pending', 'Counter') OR o.payment_method IS NULL) AND o.status NOT IN ('completed', 'cancelled') AND o.status = 'pending' ORDER BY o.created_at DESC");
+        $stmt = $db->prepare("SELECT o.* FROM orders o WHERE o.table_number = ? AND o.payment_status = 'pending' AND o.status NOT IN ('cancelled') ORDER BY o.created_at DESC");
         $stmt->execute([$tableNumber]);
         $orders = $stmt->fetchAll();
 
@@ -139,7 +134,7 @@ class OrderController {
             $placeholders = implode(',', array_fill(0, count($orderIds), '?'));
 
             // Update all orders to paid
-            $stmt = $db->prepare("UPDATE orders SET payment_method = ?, reference_number = ?, cash_received = ?, status = 'completed', updated_at = NOW() WHERE id IN ({$placeholders})");
+            $stmt = $db->prepare("UPDATE orders SET payment_method = ?, payment_status = 'paid', reference_number = ?, cash_received = ?, updated_at = NOW() WHERE id IN ({$placeholders})");
             $params = [$data['payment_method'], $data['reference_number'], $data['cash_received']];
             $params = array_merge($params, $orderIds);
             $stmt->execute($params);
@@ -181,8 +176,8 @@ class OrderController {
             return;
         }
 
-        // Check orders table - only show if not already paid
-        $stmt = $db->prepare("SELECT * FROM orders WHERE order_number = ? AND payment_method IN ('Pending', 'Counter') AND status = 'pending'");
+        // Check orders table - only show if payment not yet done
+        $stmt = $db->prepare("SELECT * FROM orders WHERE order_number = ? AND payment_status = 'pending'");
         $stmt->execute([$orderNumber]);
         $order = $stmt->fetch();
 
@@ -254,8 +249,8 @@ class OrderController {
                 $db->prepare("DELETE FROM pending_customer_orders WHERE id = ?")->execute([$pendingId]);
 
             } else {
-                // Regular order already in orders table
-                $stmt = $db->prepare("UPDATE orders SET payment_method = ?, reference_number = ?, cash_received = ?, status = 'preparing', updated_at = NOW() WHERE id = ?");
+                // Regular order already in orders table - update payment info
+                $stmt = $db->prepare("UPDATE orders SET payment_method = ?, payment_status = 'paid', reference_number = ?, cash_received = ?, updated_at = NOW() WHERE id = ?");
                 $stmt->execute([$data['payment_method'], $data['reference_number'], $data['cash_received'], $orderId]);
             }
 

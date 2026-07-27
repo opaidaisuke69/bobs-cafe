@@ -78,6 +78,9 @@ export default function KitchenPanel() {
 
               <div className="text-sm text-gray-600 dark:text-gray-400 mb-3">
                 <p>{order.order_type === 'dine_in' ? `🍽️ Table ${order.table_number}` : '🛍️ Take Out'}</p>
+                <p className={`text-xs mt-1 font-medium ${order.payment_status === 'paid' ? 'text-green-500' : 'text-yellow-500'}`}>
+                  {order.payment_status === 'paid' ? '✓ Paid' : '⏳ Payment Pending'}
+                </p>
               </div>
 
               <div className="space-y-2 mb-4">

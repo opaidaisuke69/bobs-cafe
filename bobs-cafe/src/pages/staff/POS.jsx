@@ -177,10 +177,11 @@ export default function POS() {
   }
 
   const addToCart = (product) => {
+    const item = { ...product, price: parseFloat(product.price) || 0 }
     setCart(prev => {
-      const existing = prev.find(i => i.id === product.id)
-      if (existing) return prev.map(i => i.id === product.id ? { ...i, quantity: i.quantity + 1 } : i)
-      return [...prev, { ...product, quantity: 1 }]
+      const existing = prev.find(i => i.id === item.id)
+      if (existing) return prev.map(i => i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i)
+      return [...prev, { ...item, quantity: 1 }]
     })
   }
 
@@ -204,6 +205,7 @@ export default function POS() {
   const tableChange = tablePaymentMethod === 'Cash' ? Math.max(0, parseFloat(tableCashReceived || 0) - tableTotal) : 0
 
   const handlePlaceOrder = (overrideTableNumber, forceDine) => {
+    if (cart.length === 0) { toast.error('Cart is empty'); return }
     const finalTableNumber = overrideTableNumber || tableNumber
     if (orderType === 'dine_in' && !finalTableNumber) {
       toast.error('Please enter a table number')
@@ -564,7 +566,7 @@ export default function POS() {
             <div className="flex justify-between text-sm"><span>VAT (12%)</span><span>{formatCurrency(vatAmount)}</span></div>
             <div className="flex justify-between font-bold text-lg"><span>Total</span><span className="text-primary">{formatCurrency(total)}</span></div>
           </div>
-          <button onClick={handlePlaceOrder} disabled={orderMutation.isPending || (paymentMethod === 'Cash' && parseFloat(cashReceived || 0) < total)} className="btn-primary w-full disabled:opacity-50">
+          <button onClick={() => handlePlaceOrder()} disabled={orderMutation.isPending} className="btn-primary w-full disabled:opacity-50">
             {orderMutation.isPending ? 'Processing...' : 'Place Order'}
           </button>
         </div>

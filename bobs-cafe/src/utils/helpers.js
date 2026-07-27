@@ -24,7 +24,9 @@ export const formatDateTime = (date) => {
 }
 
 export const generateOrderNumber = () => {
-  return Math.floor(100000 + Math.random() * 900000).toString()
+  const timestamp = Date.now().toString().slice(-6)
+  const random = Math.floor(Math.random() * 100).toString().padStart(2, '0')
+  return timestamp + random
 }
 
 export const debounce = (fn, delay = 300) => {
