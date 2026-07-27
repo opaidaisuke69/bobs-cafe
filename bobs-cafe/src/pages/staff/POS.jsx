@@ -233,6 +233,41 @@ export default function POS() {
     orderMutation.mutate(orderData)
   }
 
+  const generateOrderSlip = (title, items, subtotal) => {
+    const vat = subtotal * 0.12
+    const total = subtotal + vat
+    const slipWindow = window.open('', '_blank', 'width=300,height=500')
+    slipWindow.document.write(`
+      <html><head><title>Order Slip</title><style>
+        body { font-family: monospace; font-size: 12px; padding: 10px; width: 280px; }
+        .center { text-align: center; }
+        .bold { font-weight: bold; }
+        .line { border-top: 1px dashed #000; margin: 8px 0; }
+        .row { display: flex; justify-content: space-between; padding-left: 10px; }
+        .red { color: red; font-weight: bold; }
+      </style></head><body>
+        <div class="center bold">Cafe BOBS</div>
+        <div class="center">Order Slip</div>
+        <div class="line"></div>
+        <div class="center bold">${title}</div>
+        <div class="center">${new Date().toLocaleString()}</div>
+        <div class="line"></div>
+        ${items.map(i => `<div><b>${i.name}</b></div><div class="row"><span>x${i.qty}</span><span>₱${parseFloat(i.price).toFixed(2)}</span><span>₱${(parseFloat(i.price) * parseInt(i.qty)).toFixed(2)}</span></div>`).join('')}
+        <div class="line"></div>
+        <div class="row"><span>Subtotal</span><span>₱${subtotal.toFixed(2)}</span></div>
+        <div class="row"><span>VAT (12%)</span><span>₱${vat.toFixed(2)}</span></div>
+        <div class="row bold"><span>Total</span><span>₱${total.toFixed(2)}</span></div>
+        <div class="line"></div>
+        <div class="center red">*** NOT PAID ***</div>
+        <div class="center">This is not an official receipt</div>
+        <div class="center">Please pay at the counter</div>
+        <div class="line"></div>
+        <script>window.print();window.onafterprint=()=>window.close();</script>
+      </body></html>
+    `)
+    slipWindow.document.close()
+  }
+
   const handleSearchTable = async (tableNum) => {
     const num = tableNum || searchTable
     if (!num) { toast.error('Enter a table number'); return }
@@ -605,6 +640,7 @@ export default function POS() {
                 <div><label className="text-sm font-medium">Reference Number</label><input value={tableRefNumber} onChange={e => setTableRefNumber(e.target.value)} className="input-field mt-1" placeholder="Transaction reference" /></div>
               )}
               <button onClick={handlePayTable} disabled={payTableMutation.isPending || (tablePaymentMethod === 'Cash' && parseFloat(tableCashReceived || 0) < tableTotal)} className="btn-primary w-full disabled:opacity-50">{payTableMutation.isPending ? 'Processing...' : `Pay Table ${searchTable}`}</button>
+              <button onClick={() => { generateOrderSlip(`Table ${searchTable}`, tableOrders.flatMap(o => (o.items || []).map(i => ({ name: i.name, qty: i.qty, price: i.price }))), tableTotal) }} className="w-full mt-2 py-3 rounded-xl font-semibold text-sm border-2 border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">🧾 Generate Order Slip (Not Paid)</button>
             </>
           )}
           {!tableOrders && <p className="text-center text-gray-400 py-4">Searching...</p>}
@@ -641,6 +677,7 @@ export default function POS() {
                 <div><label className="text-sm font-medium">Reference Number</label><input value={orderRefNumber} onChange={e => setOrderRefNumber(e.target.value)} className="input-field mt-1" placeholder="Transaction reference" /></div>
               )}
               <button onClick={handlePayOrder} disabled={payOrderMutation.isPending || (orderPaymentMethod === 'Cash' && parseFloat(orderCashReceived || 0) < parseFloat(foundOrder.total) * (1 - orderDiscount / 100) * 1.12)} className="btn-primary w-full disabled:opacity-50">{payOrderMutation.isPending ? 'Processing...' : 'Process Payment'}</button>
+              <button onClick={() => { generateOrderSlip(`Order #${foundOrder.order_number}`, (foundOrder.items || []).map(i => ({ name: i.name, qty: i.qty, price: i.price })), parseFloat(foundOrder.total)) }} className="w-full mt-2 py-3 rounded-xl font-semibold text-sm border-2 border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">🧾 Generate Order Slip (Not Paid)</button>
             </>
           )}
           {!foundOrder && <p className="text-center text-gray-400 py-4">Searching...</p>}
@@ -665,9 +702,13 @@ export default function POS() {
           <hr className="border-dashed" />
           <div className="text-left text-sm">
             {receiptItems.map(item => (
-              <div key={item.id} className="flex justify-between">
-                <span>{item.name} x{item.quantity}</span>
-                <span>{formatCurrency(item.price * item.quantity)}</span>
+              <div key={item.id} className="mb-1">
+                <p className="font-medium">{item.name}</p>
+                <div className="flex justify-between text-gray-500">
+                  <span>x{item.quantity}</span>
+                  <span>{formatCurrency(parseFloat(item.price))}</span>
+                  <span className="font-medium text-gray-900 dark:text-white">{formatCurrency(parseFloat(item.price) * parseInt(item.quantity))}</span>
+                </div>
               </div>
             ))}
           </div>
