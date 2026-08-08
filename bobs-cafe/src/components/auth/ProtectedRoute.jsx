@@ -6,8 +6,17 @@ export default function ProtectedRoute({ children, role }) {
   const { user, loading } = useAuth()
 
   if (loading) return <LoadingScreen />
-  if (!user) return <Navigate to="/login" replace />
-  if (role && user.role !== role) return <Navigate to="/" replace />
+
+  // Check localStorage directly as fallback (for immediate post-login navigation)
+  const savedUser = user || (() => {
+    try {
+      const stored = localStorage.getItem('user')
+      return stored ? JSON.parse(stored) : null
+    } catch { return null }
+  })()
+
+  if (!savedUser) return <Navigate to="/login" replace />
+  if (role && savedUser.role !== role) return <Navigate to="/login" replace />
 
   return children
 }
