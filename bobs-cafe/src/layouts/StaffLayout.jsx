@@ -27,6 +27,9 @@ export default function StaffLayout() {
           <NavLink to="/staff/orders" className={({ isActive }) => `px-4 py-2 rounded-xl text-sm font-medium transition-colors ${isActive ? 'bg-primary text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}>
             Orders
           </NavLink>
+          <NavLink to="/staff/payments" className={({ isActive }) => `px-4 py-2 rounded-xl text-sm font-medium transition-colors ${isActive ? 'bg-primary text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}>
+            Payments
+          </NavLink>
           <NavLink to="/kitchen" className="px-4 py-2 rounded-xl text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
             Kitchen
           </NavLink>

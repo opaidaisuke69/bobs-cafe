@@ -1,16 +1,24 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import toast from 'react-hot-toast'
 import api from '../../utils/api'
 import Modal from '../../components/ui/Modal'
+import ConfirmDialog from '../../components/ui/ConfirmDialog'
 import SearchInput from '../../components/ui/SearchInput'
+
+const UNIT_OPTIONS = ['kg', 'g', 'liters', 'ml', 'pcs', 'packs', 'bottles', 'cups', 'tbsp', 'tsp', 'others']
 
 export default function Inventory() {
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [deleteId, setDeleteId] = useState(null)
+  const [customUnit, setCustomUnit] = useState('')
   const [form, setForm] = useState({ name: '', unit: '', quantity: '', min_stock: '', cost: '', expiration_date: '' })
+  const [statusFilter, setStatusFilter] = useState('all') // 'all', 'in_stock', 'low_stock'
+  const [sortBy, setSortBy] = useState('name') // 'name', 'quantity', 'unit', 'min_stock', 'cost'
+  const [sortDir, setSortDir] = useState('asc')
   const queryClient = useQueryClient()
 
   const { data: ingredients } = useQuery({
@@ -27,20 +35,73 @@ export default function Inventory() {
     },
   })
 
-  const resetForm = () => { setForm({ name: '', unit: '', quantity: '', min_stock: '', cost: '', expiration_date: '' }); setEditing(null); setShowForm(false) }
+  const deleteMutation = useMutation({
+    mutationFn: (id) => api.delete(`/ingredients/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ingredients'] })
+      toast.success('Ingredient deleted')
+    },
+    onError: () => toast.error('Failed to delete ingredient'),
+  })
 
-  const defaultIngredients = [
-    { id: 1, name: 'Coffee Beans', unit: 'kg', quantity: 15, min_stock: 5, cost: 850, expiration_date: '2026-12-01' },
-    { id: 2, name: 'Milk', unit: 'liters', quantity: 20, min_stock: 10, cost: 95, expiration_date: '2026-08-15' },
-    { id: 3, name: 'Sugar', unit: 'kg', quantity: 8, min_stock: 3, cost: 65, expiration_date: '2027-01-01' },
-    { id: 4, name: 'Chocolate Syrup', unit: 'liters', quantity: 5, min_stock: 2, cost: 320, expiration_date: '2026-10-01' },
-    { id: 5, name: 'Flour', unit: 'kg', quantity: 12, min_stock: 5, cost: 55, expiration_date: '2026-11-15' },
-    { id: 6, name: 'Butter', unit: 'kg', quantity: 4, min_stock: 2, cost: 420, expiration_date: '2026-09-01' },
-    { id: 7, name: 'Cups (16oz)', unit: 'pcs', quantity: 500, min_stock: 100, cost: 5, expiration_date: null },
-    { id: 8, name: 'Ice', unit: 'kg', quantity: 30, min_stock: 10, cost: 20, expiration_date: null },
-  ]
+  const resetForm = () => { setForm({ name: '', unit: '', quantity: '', min_stock: '', cost: '', expiration_date: '' }); setEditing(null); setShowForm(false); setCustomUnit('') }
 
-  const displayData = ingredients || defaultIngredients
+  const handleUnitChange = (value) => {
+    if (value === 'others') {
+      setForm(f => ({ ...f, unit: '' }))
+      setCustomUnit('')
+    } else {
+      setForm(f => ({ ...f, unit: value }))
+      setCustomUnit('')
+    }
+  }
+
+  const isCustomUnit = form.unit && !UNIT_OPTIONS.includes(form.unit)
+  const selectedUnit = isCustomUnit ? 'others' : form.unit
+
+  const displayData = useMemo(() => {
+    let data = ingredients || []
+
+    // Filter by status
+    if (statusFilter === 'in_stock') {
+      data = data.filter(item => parseFloat(item.quantity) >= parseFloat(item.min_stock))
+    } else if (statusFilter === 'low_stock') {
+      data = data.filter(item => parseFloat(item.quantity) < parseFloat(item.min_stock))
+    }
+
+    // Sort
+    data = [...data].sort((a, b) => {
+      let valA, valB
+      switch (sortBy) {
+        case 'name': valA = a.name.toLowerCase(); valB = b.name.toLowerCase(); break
+        case 'quantity': valA = parseFloat(a.quantity); valB = parseFloat(b.quantity); break
+        case 'unit': valA = a.unit.toLowerCase(); valB = b.unit.toLowerCase(); break
+        case 'min_stock': valA = parseFloat(a.min_stock); valB = parseFloat(b.min_stock); break
+        case 'cost': valA = parseFloat(a.cost); valB = parseFloat(b.cost); break
+        default: valA = a.name.toLowerCase(); valB = b.name.toLowerCase()
+      }
+      if (valA < valB) return sortDir === 'asc' ? -1 : 1
+      if (valA > valB) return sortDir === 'asc' ? 1 : -1
+      return 0
+    })
+
+    return data
+  }, [ingredients, statusFilter, sortBy, sortDir])
+
+  const handleSort = (column) => {
+    if (sortBy === column) {
+      setSortDir(d => d === 'asc' ? 'desc' : 'asc')
+    } else {
+      setSortBy(column)
+      setSortDir('asc')
+    }
+  }
+
+  const SortIcon = ({ column }) => (
+    <span className="ml-1 inline-block">
+      {sortBy === column ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}
+    </span>
+  )
 
   return (
     <div className="space-y-6">
@@ -51,15 +112,28 @@ export default function Inventory() {
 
       <SearchInput onSearch={setSearch} placeholder="Search ingredients..." />
 
+      {/* Status Filter */}
+      <div className="flex gap-2 flex-wrap">
+        <button onClick={() => setStatusFilter('all')} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${statusFilter === 'all' ? 'bg-primary text-white' : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
+          All
+        </button>
+        <button onClick={() => setStatusFilter('in_stock')} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${statusFilter === 'in_stock' ? 'bg-green-500 text-white' : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
+          In Stock
+        </button>
+        <button onClick={() => setStatusFilter('low_stock')} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${statusFilter === 'low_stock' ? 'bg-red-500 text-white' : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
+          Low Stock
+        </button>
+      </div>
+
       <div className="overflow-x-auto glass-card !p-0">
         <table className="w-full">
           <thead>
             <tr className="border-b border-gray-200 dark:border-gray-700">
-              <th className="text-left px-6 py-4 text-sm font-medium text-gray-500">Name</th>
-              <th className="text-left px-6 py-4 text-sm font-medium text-gray-500">Quantity</th>
-              <th className="text-left px-6 py-4 text-sm font-medium text-gray-500">Unit</th>
-              <th className="text-left px-6 py-4 text-sm font-medium text-gray-500">Min Stock</th>
-              <th className="text-left px-6 py-4 text-sm font-medium text-gray-500">Cost</th>
+              <th onClick={() => handleSort('name')} className="text-left px-6 py-4 text-sm font-medium text-gray-500 cursor-pointer hover:text-gray-900 dark:hover:text-gray-200 select-none">Name<SortIcon column="name" /></th>
+              <th onClick={() => handleSort('quantity')} className="text-left px-6 py-4 text-sm font-medium text-gray-500 cursor-pointer hover:text-gray-900 dark:hover:text-gray-200 select-none">Quantity<SortIcon column="quantity" /></th>
+              <th onClick={() => handleSort('unit')} className="text-left px-6 py-4 text-sm font-medium text-gray-500 cursor-pointer hover:text-gray-900 dark:hover:text-gray-200 select-none">Unit<SortIcon column="unit" /></th>
+              <th onClick={() => handleSort('min_stock')} className="text-left px-6 py-4 text-sm font-medium text-gray-500 cursor-pointer hover:text-gray-900 dark:hover:text-gray-200 select-none">Min Stock<SortIcon column="min_stock" /></th>
+              <th onClick={() => handleSort('cost')} className="text-left px-6 py-4 text-sm font-medium text-gray-500 cursor-pointer hover:text-gray-900 dark:hover:text-gray-200 select-none">Cost<SortIcon column="cost" /></th>
               <th className="text-left px-6 py-4 text-sm font-medium text-gray-500">Status</th>
               <th className="text-left px-6 py-4 text-sm font-medium text-gray-500">Actions</th>
             </tr>
@@ -79,12 +153,15 @@ export default function Inventory() {
                 <td className="px-6 py-3">{item.min_stock}</td>
                 <td className="px-6 py-3">₱{item.cost}</td>
                 <td className="px-6 py-3">
-                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${item.quantity <= item.min_stock ? 'bg-red-100 text-red-600 dark:bg-red-950/30' : 'bg-green-100 text-green-600 dark:bg-green-950/30'}`}>
-                    {item.quantity <= item.min_stock ? 'Low Stock' : 'In Stock'}
+                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${parseFloat(item.quantity) < parseFloat(item.min_stock) ? 'bg-red-100 text-red-600 dark:bg-red-950/30' : 'bg-green-100 text-green-600 dark:bg-green-950/30'}`}>
+                    {parseFloat(item.quantity) < parseFloat(item.min_stock) ? 'Low Stock' : 'In Stock'}
                   </span>
                 </td>
                 <td className="px-6 py-3">
-                  <button onClick={() => { setEditing(item); setForm(item); setShowForm(true) }} className="text-sm text-primary hover:underline">Edit</button>
+                  <div className="flex gap-2">
+                    <button onClick={() => { setEditing(item); setForm(item); setShowForm(true) }} className="text-sm text-primary hover:underline">Edit</button>
+                    <button onClick={() => setDeleteId(item.id)} className="text-sm text-red-500 hover:underline">Delete</button>
+                  </div>
                 </td>
               </motion.tr>
             ))}
@@ -96,7 +173,16 @@ export default function Inventory() {
         <form onSubmit={(e) => { e.preventDefault(); saveMutation.mutate(form) }} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div><label className="text-sm font-medium">Name</label><input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className="input-field mt-1" required /></div>
-            <div><label className="text-sm font-medium">Unit</label><input value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))} className="input-field mt-1" placeholder="kg, liters, pcs" required /></div>
+            <div>
+              <label className="text-sm font-medium">Unit</label>
+              <select value={selectedUnit} onChange={e => handleUnitChange(e.target.value)} className="input-field mt-1" required={!isCustomUnit && !form.unit}>
+                <option value="">Select unit</option>
+                {UNIT_OPTIONS.map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
+              {(selectedUnit === 'others' || isCustomUnit) && (
+                <input value={isCustomUnit ? form.unit : customUnit} onChange={e => { setCustomUnit(e.target.value); setForm(f => ({ ...f, unit: e.target.value })) }} className="input-field mt-2" placeholder="Enter custom unit" required />
+              )}
+            </div>
             <div><label className="text-sm font-medium">Quantity</label><input type="number" value={form.quantity} onChange={e => setForm(f => ({ ...f, quantity: e.target.value }))} className="input-field mt-1" required /></div>
             <div><label className="text-sm font-medium">Min Stock</label><input type="number" value={form.min_stock} onChange={e => setForm(f => ({ ...f, min_stock: e.target.value }))} className="input-field mt-1" required /></div>
             <div><label className="text-sm font-medium">Cost (₱)</label><input type="number" step="0.01" value={form.cost} onChange={e => setForm(f => ({ ...f, cost: e.target.value }))} className="input-field mt-1" required /></div>
@@ -108,6 +194,14 @@ export default function Inventory() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!deleteId}
+        onClose={() => setDeleteId(null)}
+        onConfirm={() => { deleteMutation.mutate(deleteId); setDeleteId(null) }}
+        title="Delete Ingredient"
+        message="Are you sure you want to delete this ingredient? This will remove it from all product recipes."
+      />
     </div>
   )
 }

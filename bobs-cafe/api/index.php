@@ -1,4 +1,5 @@
 <?php
+date_default_timezone_set('Asia/Manila');
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -39,6 +40,7 @@ $router->delete('/api/categories/{id}', 'CategoryController@destroy', true);
 $router->get('/api/ingredients', 'IngredientController@index', true);
 $router->post('/api/ingredients', 'IngredientController@store', true);
 $router->put('/api/ingredients/{id}', 'IngredientController@update', true);
+$router->delete('/api/ingredients/{id}', 'IngredientController@destroy', true);
 
 // Suppliers
 $router->get('/api/suppliers', 'SupplierController@index', true);
@@ -69,8 +71,14 @@ $router->post('/api/orders/pay-order', 'OrderController@payOrder', true);
 $router->put('/api/orders/{id}/status', 'OrderController@updateStatus', true);
 
 // Settings
+$router->get('/api/settings', 'SettingsController@index', true);
 $router->put('/api/settings/vat', 'SettingsController@updateVat', true);
 $router->put('/api/settings/discounts', 'SettingsController@updateDiscounts', true);
+$router->put('/api/settings/password', 'SettingsController@changePassword', true);
+$router->get('/api/settings/users', 'SettingsController@getUsers', true);
+$router->post('/api/settings/users', 'SettingsController@createUser', true);
+$router->put('/api/settings/users/{id}', 'SettingsController@updateUser', true);
+$router->delete('/api/settings/users/{id}', 'SettingsController@deleteUser', true);
 
 // Reports
 $router->get('/api/reports', 'ReportController@index', true);
@@ -81,5 +89,8 @@ $router->get('/api/menu/products', 'MenuController@products');
 $router->get('/api/menu/categories', 'MenuController@categories');
 $router->post('/api/customer/orders', 'CustomerOrderController@store');
 $router->get('/api/customer/orders/{orderNumber}', 'CustomerOrderController@track');
+
+// Upload
+$router->post('/api/upload', 'UploadController@store', true);
 
 $router->dispatch();

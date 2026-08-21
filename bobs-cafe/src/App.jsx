@@ -33,6 +33,7 @@ const QRGenerator = lazy(() => import('./pages/admin/QRGenerator'))
 // Staff pages
 const POS = lazy(() => import('./pages/staff/POS'))
 const StaffOrders = lazy(() => import('./pages/staff/StaffOrders'))
+const Payments = lazy(() => import('./pages/staff/Payments'))
 
 export default function App() {
   return (
@@ -65,6 +66,7 @@ export default function App() {
               <Route path="/staff" element={<ProtectedRoute role="staff"><StaffLayout /></ProtectedRoute>}>
                 <Route index element={<POS />} />
                 <Route path="orders" element={<StaffOrders />} />
+                <Route path="payments" element={<Payments />} />
               </Route>
 
               {/* Kitchen */}

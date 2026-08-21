@@ -27,4 +27,24 @@ class IngredientController {
         $stmt->execute([$data['name'], $data['unit'], $data['quantity'], $data['min_stock'], $data['cost'], $data['expiration_date'] ?: null, $params['id']]);
         echo json_encode(['message' => 'Ingredient updated']);
     }
+
+    public function destroy($params) {
+        $id = $params['id'];
+        $db = Database::getInstance()->getConnection();
+
+        // Check if ingredient is used in any product recipe
+        $check = $db->prepare("SELECT COUNT(*) as count FROM recipes r JOIN products p ON p.id = r.product_id WHERE r.ingredient_id = ? AND p.deleted_at IS NULL");
+        $check->execute([$id]);
+        $result = $check->fetch();
+
+        if ($result['count'] > 0) {
+            http_response_code(409);
+            echo json_encode(['message' => 'Cannot delete this ingredient because it is used in product recipes']);
+            return;
+        }
+
+        $stmt = $db->prepare("UPDATE ingredients SET deleted_at = NOW() WHERE id = ?");
+        $stmt->execute([$id]);
+        echo json_encode(['message' => 'Ingredient deleted']);
+    }
 }

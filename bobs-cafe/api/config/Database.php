@@ -4,9 +4,9 @@ class Database {
     private $conn;
 
     private $host = 'localhost';
-    private $db_name = 'cafe_bobs';
-    private $username = 'root';
-    private $password = '';
+    private $db_name = 'gssvbcrs_cafe_bobs';
+    private $username = 'gssvbcrs_cafe_bobs_user';
+    private $password = 'gssvbcrs_cafe_bobs_password';
 
     private function __construct() {
         try {

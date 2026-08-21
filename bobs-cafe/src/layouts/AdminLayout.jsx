@@ -14,7 +14,6 @@ const navItems = [
   { path: '/admin/purchase-orders', label: 'Purchase Orders', icon: '📋' },
   { path: '/admin/production', label: 'Production', icon: '🏭' },
   { path: '/admin/disposal', label: 'Disposal', icon: '🗑️' },
-  { path: '/admin/orders', label: 'Orders', icon: '🛒' },
   { path: '/admin/reports', label: 'Reports', icon: '📈' },
   { path: '/admin/analytics', label: 'Analytics', icon: '🤖' },
   { path: '/admin/qr-generator', label: 'QR Menu', icon: '📱' },

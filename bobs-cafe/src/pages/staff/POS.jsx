@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import toast from 'react-hot-toast'
@@ -8,7 +8,6 @@ import Modal from '../../components/ui/Modal'
 import SearchInput from '../../components/ui/SearchInput'
 
 const paymentMethods = ['Cash', 'GCash', 'Maya', 'GoTyme', 'GrabPay', 'Other E-wallet']
-const discountTypes = [{ label: 'None', value: 0 }, { label: 'Senior (20%)', value: 20 }, { label: 'PWD (20%)', value: 20 }]
 
 const defaultProducts = [
   { id: 1, name: 'Caramel Latte', price: 165, category: 'Coffee', image: '☕' },
@@ -83,13 +82,73 @@ export default function POS() {
     queryFn: () => api.get('/categories').then(r => r.data),
   })
 
+  const { data: ingredients } = useQuery({
+    queryKey: ['ingredients'],
+    queryFn: () => api.get('/ingredients').then(r => r.data),
+  })
+
+  const { data: settings } = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => api.get('/settings').then(r => r.data),
+  })
+
+  // Dynamic VAT and discount from settings
+  const vatEnabled = settings?.vat_enabled === '1'
+  const vatRate = vatEnabled ? (parseFloat(settings?.vat_percentage) || 12) / 100 : 0
+  const discountTypes = [
+    { label: 'None', value: 0 },
+    { label: `Senior (${settings?.discount_senior || 20}%)`, value: parseFloat(settings?.discount_senior) || 20 },
+    { label: `PWD (${settings?.discount_pwd || 20}%)`, value: parseFloat(settings?.discount_pwd) || 20 },
+  ]
+
+  // Calculate real-time max qty per product considering shared ingredients across cart
+  const productMaxQty = useMemo(() => {
+    if (!products || !ingredients) return {}
+
+    // Build a map of ingredient available quantities
+    const ingredientStock = {}
+    ingredients.forEach(ing => { ingredientStock[ing.id] = parseFloat(ing.quantity) })
+
+    // Subtract what's already consumed by items in the cart
+    cart.forEach(cartItem => {
+      const product = products.find(p => p.id === cartItem.id)
+      if (!product || !product.recipe) return
+      product.recipe.forEach(r => {
+        const needed = parseFloat(r.quantity) * cartItem.quantity
+        if (ingredientStock[r.ingredient_id] !== undefined) {
+          ingredientStock[r.ingredient_id] -= needed
+        }
+      })
+    })
+
+    // Now calculate max additional qty for each product
+    const maxMap = {}
+    products.forEach(product => {
+      if (!product.recipe || product.recipe.length === 0) {
+        maxMap[product.id] = 0
+        return
+      }
+      let maxAdditional = Infinity
+      product.recipe.forEach(r => {
+        const available = ingredientStock[r.ingredient_id] || 0
+        const needed = parseFloat(r.quantity)
+        if (needed > 0) {
+          maxAdditional = Math.min(maxAdditional, Math.floor(available / needed))
+        }
+      })
+      maxMap[product.id] = maxAdditional === Infinity ? 0 : Math.max(0, maxAdditional)
+    })
+
+    return maxMap
+  }, [products, ingredients, cart])
+
   const orderMutation = useMutation({
     mutationFn: (data) => api.post('/orders', data),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
       setReceipt(res.data)
       setReceiptItems([...cart])
-      setReceiptTotals({ subtotal, vat: vatAmount, total, payment: paymentMethod === '__dine__' ? 'Pending' : paymentMethod, orderType, tableNumber, cashReceived: paymentMethod === 'Cash' ? parseFloat(cashReceived) : 0 })
+      setReceiptTotals({ subtotal: netSales, vat: vatAmount, total, payment: paymentMethod === '__dine__' ? 'Pending' : paymentMethod, orderType, tableNumber, cashReceived: paymentMethod === 'Cash' ? parseFloat(cashReceived) : 0 })
       setShowCheckout(false)
       setShowReceipt(true)
       setCart([])
@@ -106,7 +165,7 @@ export default function POS() {
       setReceipt({ receipt_number: res.data?.receipt_number || `RC-TBL-${searchTable}`, order_number: tableOrders.map(o => o.order_number).join(', ') })
       const items = tableOrders.flatMap(o => (o.items || []).map((i, idx) => ({ id: `${o.id}-${idx}`, name: i.name, quantity: i.qty, price: parseFloat(i.price || 0) })))
       setReceiptItems(items)
-      setReceiptTotals({ subtotal: tableSubtotal, vat: tableVat, total: tableTotal, payment: tablePaymentMethod, orderType: 'dine_in', tableNumber: searchTable, cashReceived: tablePaymentMethod === 'Cash' ? parseFloat(tableCashReceived) : 0 })
+      setReceiptTotals({ subtotal: tableNetSales, vat: tableVat, total: tableTotal, payment: tablePaymentMethod, orderType: 'dine_in', tableNumber: searchTable, cashReceived: tablePaymentMethod === 'Cash' ? parseFloat(tableCashReceived) : 0 })
       setShowPayTable(false)
       setShowReceipt(true)
       setTableOrders(null)
@@ -146,11 +205,11 @@ export default function POS() {
       const orderItems = (foundOrder?.items || []).map((i, idx) => ({ id: `ord-${idx}`, name: i.name, quantity: i.qty, price: parseFloat(i.price || 0) }))
       const orderTotal = parseFloat(foundOrder?.total || 0)
       const disc = orderTotal * (orderDiscount / 100)
-      const vat = (orderTotal - disc) * 0.12
-      const finalTotal = orderTotal - disc + vat
+      const finalTotal = orderTotal - disc
+      const vat = finalTotal * vatRate
       setReceipt({ receipt_number: res.data?.receipt_number || `RC-${searchOrderNumber}`, order_number: searchOrderNumber })
       setReceiptItems(orderItems)
-      setReceiptTotals({ subtotal: orderTotal, vat, total: finalTotal, payment: orderPaymentMethod, orderType: foundOrder?.order_type || 'take_out', tableNumber: foundOrder?.table_number || '', cashReceived: orderPaymentMethod === 'Cash' ? parseFloat(orderCashReceived) : 0 })
+      setReceiptTotals({ subtotal: finalTotal - vat, vat, total: finalTotal, payment: orderPaymentMethod, orderType: foundOrder?.order_type || 'take_out', tableNumber: foundOrder?.table_number || '', cashReceived: orderPaymentMethod === 'Cash' ? parseFloat(orderCashReceived) : 0 })
       setShowSearchOrder(false)
       setShowReceipt(true)
       setFoundOrder(null)
@@ -163,8 +222,8 @@ export default function POS() {
   const handlePayOrder = () => {
     const orderTotal = parseFloat(foundOrder?.total || 0)
     const disc = orderTotal * (orderDiscount / 100)
-    const vat = (orderTotal - disc) * 0.12
-    const finalTotal = orderTotal - disc + vat
+    const finalTotal = orderTotal - disc
+    const vat = finalTotal * vatRate
     payOrderMutation.mutate({
       order_id: foundOrder.source !== 'pending' ? foundOrder.id : null,
       pending_id: foundOrder.source === 'pending' ? foundOrder.id : null,
@@ -178,6 +237,11 @@ export default function POS() {
 
   const addToCart = (product) => {
     const item = { ...product, price: parseFloat(product.price) || 0 }
+    const remainingQty = productMaxQty[product.id] || 0
+    if (remainingQty <= 0) {
+      toast.error(`${product.name} - No stock available (shared ingredients used by other items in cart)`)
+      return
+    }
     setCart(prev => {
       const existing = prev.find(i => i.id === item.id)
       if (existing) return prev.map(i => i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i)
@@ -187,21 +251,33 @@ export default function POS() {
 
   const updateQty = (id, qty) => {
     if (qty <= 0) { setCart(prev => prev.filter(i => i.id !== id)); return }
+    const product = (products || []).find(p => p.id === id)
+    const cartItem = cart.find(i => i.id === id)
+    const currentQty = cartItem ? cartItem.quantity : 0
+    // If increasing, check if there's remaining stock
+    if (qty > currentQty) {
+      const remainingQty = productMaxQty[id] || 0
+      if (remainingQty <= 0) {
+        toast.error(`${product?.name || 'Item'} - No more stock available`)
+        return
+      }
+    }
     setCart(prev => prev.map(i => i.id === id ? { ...i, quantity: qty } : i))
   }
 
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
   const discountAmount = subtotal * (discount / 100)
-  const vatRate = 0.12
-  const vatAmount = (subtotal - discountAmount) * vatRate
-  const total = subtotal - discountAmount + vatAmount
+  const total = subtotal - discountAmount
+  const vatAmount = total * vatRate
+  const netSales = total - vatAmount
   const change = paymentMethod === 'Cash' ? Math.max(0, parseFloat(cashReceived || 0) - total) : 0
 
   // Table payment calculations
   const tableSubtotal = tableOrders ? tableOrders.reduce((sum, o) => sum + parseFloat(o.total || 0), 0) : 0
   const tableDiscountAmount = tableSubtotal * (tableDiscount / 100)
-  const tableVat = (tableSubtotal - tableDiscountAmount) * vatRate
-  const tableTotal = tableSubtotal - tableDiscountAmount + tableVat
+  const tableTotal = tableSubtotal - tableDiscountAmount
+  const tableVat = tableTotal * vatRate
+  const tableNetSales = tableTotal - tableVat
   const tableChange = tablePaymentMethod === 'Cash' ? Math.max(0, parseFloat(tableCashReceived || 0) - tableTotal) : 0
 
   const handlePlaceOrder = (overrideTableNumber, forceDine) => {
@@ -233,9 +309,9 @@ export default function POS() {
     orderMutation.mutate(orderData)
   }
 
-  const generateOrderSlip = (title, items, subtotal) => {
-    const vat = subtotal * 0.12
-    const total = subtotal + vat
+  const generateOrderSlip = (title, items, total) => {
+    const vat = total * vatRate
+    const netSalesSlip = total - vat
     const slipWindow = window.open('', '_blank', 'width=300,height=500')
     slipWindow.document.write(`
       <html><head><title>Order Slip</title><style>
@@ -254,8 +330,8 @@ export default function POS() {
         <div class="line"></div>
         ${items.map(i => `<div><b>${i.name}</b></div><div class="row"><span>x${i.qty}</span><span>₱${parseFloat(i.price).toFixed(2)}</span><span>₱${(parseFloat(i.price) * parseInt(i.qty)).toFixed(2)}</span></div>`).join('')}
         <div class="line"></div>
-        <div class="row"><span>Subtotal</span><span>₱${subtotal.toFixed(2)}</span></div>
-        <div class="row"><span>VAT (12%)</span><span>₱${vat.toFixed(2)}</span></div>
+        <div class="row"><span>Vatable Sales</span><span>₱${netSalesSlip.toFixed(2)}</span></div>
+        <div class="row"><span>VAT (${(vatRate * 100).toFixed(0)}%)</span><span>₱${vat.toFixed(2)}</span></div>
         <div class="row bold"><span>Total</span><span>₱${total.toFixed(2)}</span></div>
         <div class="line"></div>
         <div class="center red">*** NOT PAID ***</div>
@@ -423,19 +499,52 @@ export default function POS() {
           ))}
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 mt-4">
-          {(products || defaultProducts).map((product, idx) => (
-            <motion.button
-              key={product.id}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => addToCart(product)}
-              className={`p-4 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-primary hover:shadow-md transition-all text-left ${selectedProductIndex === idx ? 'ring-2 ring-primary border-primary' : ''}`}
-            >
-              <div className="text-3xl mb-2">{product.image || '📦'}</div>
-              <p className="font-medium text-sm truncate">{product.name}</p>
-              <p className="text-primary font-bold text-sm">{formatCurrency(product.price)}</p>
-            </motion.button>
-          ))}
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mt-4">
+          {(products || defaultProducts).map((product, idx) => {
+            const cartItem = cart.find(i => i.id === product.id)
+            const cartQty = cartItem ? cartItem.quantity : 0
+            const remainingQty = productMaxQty[product.id] || 0
+            const isDisabled = product.available === false || remainingQty <= 0
+
+            return (
+              <motion.button
+                key={product.id}
+                whileTap={{ scale: isDisabled ? 1 : 0.95 }}
+                onClick={() => {
+                  if (product.available === false) { toast.error(`${product.name} - ${(!product.recipe || product.recipe.length === 0) ? 'No ingredients set' : 'Out of stock'}`); return }
+                  if (remainingQty <= 0) { toast.error(`${product.name} - No stock available`); return }
+                  addToCart(product)
+                }}
+                className={`rounded-xl border transition-all relative overflow-hidden ${isDisabled ? 'border-gray-200 dark:border-gray-700 opacity-50 cursor-not-allowed' : 'border-gray-200 dark:border-gray-700 hover:border-primary hover:shadow-lg'} ${selectedProductIndex === idx ? 'ring-2 ring-primary border-primary' : ''}`}
+              >
+                {cartQty > 0 && (
+                  <span className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full bg-primary text-white text-xs flex items-center justify-center font-bold shadow-md">{cartQty}</span>
+                )}
+                {/* Image background */}
+                <div className="relative w-full h-40 bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
+                  {product.image && product.image.length > 4 ? (
+                    <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-5xl">{product.image || '📦'}</span>
+                  )}
+                  {/* Overlay with name, price, stock */}
+                  <div className="absolute inset-x-0 bottom-0 bg-black/60 backdrop-blur-sm p-2.5 flex flex-col items-center">
+                    <p className="text-white font-semibold text-sm text-center truncate w-full">{product.name}</p>
+                    {product.available === false ? (
+                      <p className="text-red-400 font-bold text-xs">{(!product.recipe || product.recipe.length === 0) ? 'No Ingredients' : 'Out of Stock'}</p>
+                    ) : (
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-white font-bold text-sm">{formatCurrency(product.price)}</span>
+                        <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${remainingQty <= 3 ? 'bg-orange-500 text-white' : 'bg-white/20 text-white'}`}>
+                          {remainingQty} left
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </motion.button>
+            )
+          })}
         </div>
       </div>
 
@@ -459,7 +568,14 @@ export default function POS() {
             <p className="text-center text-gray-400 py-8">No items in cart</p>
           ) : (
             cart.map(item => (
-              <div key={item.id} className="flex items-center justify-between p-2 rounded-lg bg-gray-50 dark:bg-gray-800/50">
+              <div key={item.id} className="flex items-center gap-2 p-2 rounded-lg bg-gray-50 dark:bg-gray-800/50">
+                <div className="w-9 h-9 flex-shrink-0 flex items-center justify-center">
+                  {item.image && item.image.length > 4 ? (
+                    <img src={item.image} alt={item.name} className="w-9 h-9 object-cover rounded-md" />
+                  ) : (
+                    <span className="text-xl">{item.image || '📦'}</span>
+                  )}
+                </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate">{item.name}</p>
                   <p className="text-xs text-gray-500">{formatCurrency(item.price)}</p>
@@ -477,10 +593,10 @@ export default function POS() {
         <div className="p-4 border-t border-gray-200 dark:border-gray-800 space-y-2">
           <div className="flex justify-between text-sm">
             <span className="text-gray-500">Subtotal</span>
-            <span>{formatCurrency(subtotal)}</span>
+            <span>{formatCurrency(netSales)}</span>
           </div>
           <div className="flex justify-between text-sm">
-            <span className="text-gray-500">VAT (12%)</span>
+            <span className="text-gray-500">VAT ({(vatRate * 100).toFixed(0)}%)</span>
             <span>{formatCurrency(vatAmount)}</span>
           </div>
           <div className="flex justify-between font-bold text-lg border-t border-gray-200 dark:border-gray-700 pt-2">
@@ -596,9 +712,9 @@ export default function POS() {
           )}
 
           <div className="border-t border-gray-200 dark:border-gray-700 pt-3 space-y-1">
-            <div className="flex justify-between text-sm"><span>Subtotal</span><span>{formatCurrency(subtotal)}</span></div>
+            <div className="flex justify-between text-sm"><span>Subtotal</span><span>{formatCurrency(netSales)}</span></div>
             {discount > 0 && <div className="flex justify-between text-sm text-green-600"><span>Discount ({discount}%)</span><span>-{formatCurrency(discountAmount)}</span></div>}
-            <div className="flex justify-between text-sm"><span>VAT (12%)</span><span>{formatCurrency(vatAmount)}</span></div>
+            <div className="flex justify-between text-sm"><span>VAT ({(vatRate * 100).toFixed(0)}%)</span><span>{formatCurrency(vatAmount)}</span></div>
             <div className="flex justify-between font-bold text-lg"><span>Total</span><span className="text-primary">{formatCurrency(total)}</span></div>
           </div>
           <button onClick={() => handlePlaceOrder()} disabled={orderMutation.isPending} className="btn-primary w-full disabled:opacity-50">
@@ -626,8 +742,8 @@ export default function POS() {
                   )))}
                 </div>
                 <hr className="my-2 border-dashed border-gray-300 dark:border-gray-600" />
-                <div className="flex justify-between text-sm"><span>Subtotal</span><span>{formatCurrency(tableSubtotal)}</span></div>
-                <div className="flex justify-between text-sm text-gray-500"><span>VAT (12%)</span><span>{formatCurrency(tableVat)}</span></div>
+                <div className="flex justify-between text-sm"><span>Subtotal</span><span>{formatCurrency(tableNetSales)}</span></div>
+                <div className="flex justify-between text-sm text-gray-500"><span>VAT ({(vatRate * 100).toFixed(0)}%)</span><span>{formatCurrency(tableVat)}</span></div>
                 {tableDiscount > 0 && <div className="flex justify-between text-sm text-green-600"><span>Discount ({tableDiscount}%)</span><span>-{formatCurrency(tableDiscountAmount)}</span></div>}
                 <hr className="my-2 border-dashed border-gray-300 dark:border-gray-600" />
                 <div className="flex justify-between font-bold text-lg"><span>Total</span><span className="text-primary">{formatCurrency(tableTotal)}</span></div>
@@ -663,20 +779,20 @@ export default function POS() {
                   ))}
                 </div>
                 <hr className="my-2 border-dashed border-gray-300 dark:border-gray-600" />
-                <div className="flex justify-between text-sm"><span>Subtotal</span><span>{formatCurrency(foundOrder.total)}</span></div>
-                <div className="flex justify-between text-sm text-gray-500"><span>VAT (12%)</span><span>{formatCurrency(parseFloat(foundOrder.total) * (1 - orderDiscount / 100) * 0.12)}</span></div>
+                <div className="flex justify-between text-sm"><span>Subtotal</span><span>{formatCurrency(parseFloat(foundOrder.total) * (1 - orderDiscount / 100) - parseFloat(foundOrder.total) * (1 - orderDiscount / 100) * vatRate)}</span></div>
+                <div className="flex justify-between text-sm text-gray-500"><span>VAT ({(vatRate * 100).toFixed(0)}%)</span><span>{formatCurrency(parseFloat(foundOrder.total) * (1 - orderDiscount / 100) * vatRate)}</span></div>
                 {orderDiscount > 0 && <div className="flex justify-between text-sm text-green-600"><span>Discount ({orderDiscount}%)</span><span>-{formatCurrency(parseFloat(foundOrder.total) * orderDiscount / 100)}</span></div>}
                 <hr className="my-2 border-dashed border-gray-300 dark:border-gray-600" />
-                <div className="flex justify-between font-bold text-lg"><span>Total</span><span className="text-primary">{formatCurrency(parseFloat(foundOrder.total) * (1 - orderDiscount / 100) * 1.12)}</span></div>
+                <div className="flex justify-between font-bold text-lg"><span>Total</span><span className="text-primary">{formatCurrency(parseFloat(foundOrder.total) * (1 - orderDiscount / 100))}</span></div>
               </div>
               <div><label className="text-sm font-medium">Discount</label><select value={orderDiscount} onChange={e => setOrderDiscount(Number(e.target.value))} className="input-field mt-1">{discountTypes.map(d => <option key={d.label} value={d.value}>{d.label}</option>)}</select></div>
               <div><label className="text-sm font-medium">Payment Method</label><select value={orderPaymentMethod} onChange={e => setOrderPaymentMethod(e.target.value)} className="input-field mt-1">{paymentMethods.map(m => <option key={m} value={m}>{m}</option>)}</select></div>
               {orderPaymentMethod === 'Cash' ? (
-                <div><label className="text-sm font-medium">Cash Received</label><input ref={orderCashInputRef} type="number" value={orderCashReceived} onChange={e => setOrderCashReceived(e.target.value)} className="input-field mt-1" placeholder="0.00" />{parseFloat(orderCashReceived || 0) > (parseFloat(foundOrder.total) * (1 - orderDiscount / 100) * 1.12) && <p className="text-sm text-green-600 mt-1">Change: {formatCurrency(parseFloat(orderCashReceived) - parseFloat(foundOrder.total) * (1 - orderDiscount / 100) * 1.12)}</p>}</div>
+                <div><label className="text-sm font-medium">Cash Received</label><input ref={orderCashInputRef} type="number" value={orderCashReceived} onChange={e => setOrderCashReceived(e.target.value)} className="input-field mt-1" placeholder="0.00" />{parseFloat(orderCashReceived || 0) > (parseFloat(foundOrder.total) * (1 - orderDiscount / 100)) && <p className="text-sm text-green-600 mt-1">Change: {formatCurrency(parseFloat(orderCashReceived) - parseFloat(foundOrder.total) * (1 - orderDiscount / 100))}</p>}</div>
               ) : (
                 <div><label className="text-sm font-medium">Reference Number</label><input value={orderRefNumber} onChange={e => setOrderRefNumber(e.target.value)} className="input-field mt-1" placeholder="Transaction reference" /></div>
               )}
-              <button onClick={handlePayOrder} disabled={payOrderMutation.isPending || (orderPaymentMethod === 'Cash' && parseFloat(orderCashReceived || 0) < parseFloat(foundOrder.total) * (1 - orderDiscount / 100) * 1.12)} className="btn-primary w-full disabled:opacity-50">{payOrderMutation.isPending ? 'Processing...' : 'Process Payment'}</button>
+              <button onClick={handlePayOrder} disabled={payOrderMutation.isPending || (orderPaymentMethod === 'Cash' && parseFloat(orderCashReceived || 0) < parseFloat(foundOrder.total) * (1 - orderDiscount / 100))} className="btn-primary w-full disabled:opacity-50">{payOrderMutation.isPending ? 'Processing...' : 'Process Payment'}</button>
               <button onClick={() => { generateOrderSlip(`Order #${foundOrder.order_number}`, (foundOrder.items || []).map(i => ({ name: i.name, qty: i.qty, price: i.price })), parseFloat(foundOrder.total)) }} className="w-full mt-2 py-3 rounded-xl font-semibold text-sm border-2 border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">🧾 Generate Order Slip (Not Paid)</button>
             </>
           )}
@@ -715,7 +831,7 @@ export default function POS() {
           <hr className="border-dashed" />
           <div className="text-left text-sm space-y-1">
             <div className="flex justify-between"><span>Subtotal</span><span>{formatCurrency(receiptTotals.subtotal)}</span></div>
-            <div className="flex justify-between"><span>VAT (12%)</span><span>{formatCurrency(receiptTotals.vat)}</span></div>
+            <div className="flex justify-between"><span>VAT ({(vatRate * 100).toFixed(0)}%)</span><span>{formatCurrency(receiptTotals.vat)}</span></div>
             <div className="flex justify-between font-bold"><span>Total</span><span>{formatCurrency(receiptTotals.total)}</span></div>
             <div className="flex justify-between"><span>Payment</span><span>{receiptTotals.payment}</span></div>
             {receiptTotals.cashReceived > 0 && (

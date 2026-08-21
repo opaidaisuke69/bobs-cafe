@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
-import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 import api from '../../utils/api'
 import { formatCurrency } from '../../utils/helpers'
-import StatsCard from '../../components/ui/StatsCard'
 import { SkeletonStats } from '../../components/ui/Skeleton'
 
-const COLORS = ['#D46D25', '#FF9D4D', '#FFBF00', '#ECB65F', '#E68457']
+const COLORS = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#3b82f6']
 
 export default function Dashboard() {
   const { data: stats, isLoading } = useQuery({
@@ -26,104 +25,139 @@ export default function Dashboard() {
 
   if (isLoading) return <SkeletonStats />
 
-  const statsData = stats || {
-    daily_sales: 12500,
-    weekly_sales: 87500,
-    monthly_sales: 350000,
-    total_orders: 156,
-    revenue: 450000,
-    products_sold: 523,
-  }
-
-  const defaultSalesChart = [
-    { name: 'Mon', sales: 4500 },
-    { name: 'Tue', sales: 5200 },
-    { name: 'Wed', sales: 4800 },
-    { name: 'Thu', sales: 6100 },
-    { name: 'Fri', sales: 7200 },
-    { name: 'Sat', sales: 8500 },
-    { name: 'Sun', sales: 6800 },
-  ]
-
-  const defaultTopProducts = [
-    { name: 'Caramel Latte', value: 45 },
-    { name: 'Iced Americano', value: 38 },
-    { name: 'Matcha Frappe', value: 32 },
-    { name: 'Milk Tea', value: 28 },
-    { name: 'Croissant', value: 25 },
-  ]
+  const statsData = stats || {}
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Dashboard</h1>
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-        <StatsCard title="Daily Sales" value={formatCurrency(statsData.daily_sales)} icon={<span>💰</span>} trend={12} color="primary" />
-        <StatsCard title="Weekly Sales" value={formatCurrency(statsData.weekly_sales)} icon={<span>📊</span>} trend={8} color="accent" />
-        <StatsCard title="Monthly Sales" value={formatCurrency(statsData.monthly_sales)} icon={<span>📈</span>} trend={15} color="green" />
-        <StatsCard title="Total Orders" value={statsData.total_orders} icon={<span>🛒</span>} trend={5} color="blue" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard label="Today's Sales" value={formatCurrency(statsData.daily_sales || 0)} icon="💰" color="bg-blue-500" />
+        <StatCard label="Today's Orders" value={statsData.total_orders || 0} icon="🛒" color="bg-purple-500" />
+        <StatCard label="Today's Profit" value={formatCurrency(statsData.daily_profit || 0)} icon="📈" color="bg-green-500" />
+        <StatCard label="Pending Payments" value={statsData.pending_payments || 0} icon="⏳" color="bg-orange-500" />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard label="Weekly Sales" value={formatCurrency(statsData.weekly_sales || 0)} icon="📊" color="bg-indigo-500" />
+        <StatCard label="Monthly Sales" value={formatCurrency(statsData.monthly_sales || 0)} icon="📅" color="bg-teal-500" />
+        <StatCard label="Today's Cost" value={formatCurrency(statsData.daily_cost || 0)} icon="📦" color="bg-red-500" />
       </div>
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Sales Chart */}
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-card">
-          <h3 className="font-bold mb-4">Weekly Sales</h3>
-          <ResponsiveContainer width="100%" height={250}>
-            <LineChart data={salesChart || defaultSalesChart}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-              <XAxis dataKey="name" stroke="#9ca3af" />
-              <YAxis stroke="#9ca3af" />
-              <Tooltip />
-              <Line type="monotone" dataKey="sales" stroke="#D46D25" strokeWidth={3} dot={{ fill: '#D46D25' }} />
-            </LineChart>
-          </ResponsiveContainer>
+          <h3 className="font-bold mb-4">Sales (Last 7 Days)</h3>
+          {(salesChart && salesChart.length > 0) ? (
+            <ResponsiveContainer width="100%" height={250}>
+              <AreaChart data={salesChart}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                <XAxis dataKey="name" stroke="#9ca3af" fontSize={12} />
+                <YAxis stroke="#9ca3af" fontSize={12} tickFormatter={v => `₱${(v/1000).toFixed(0)}k`} />
+                <Tooltip formatter={(v) => formatCurrency(v)} />
+                <Area type="monotone" dataKey="sales" name="Sales" stroke="#6366f1" fill="#6366f1" fillOpacity={0.15} strokeWidth={2.5} />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-[250px] flex items-center justify-center text-gray-400">No sales data yet</div>
+          )}
         </motion.div>
 
+        {/* Top Products Pie */}
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="glass-card">
-          <h3 className="font-bold mb-4">Top Products</h3>
-          <ResponsiveContainer width="100%" height={250}>
-            <PieChart>
-              <Pie data={topProducts || defaultTopProducts} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label>
-                {(topProducts || defaultTopProducts).map((_, i) => (
-                  <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip />
-            </PieChart>
-          </ResponsiveContainer>
+          <h3 className="font-bold mb-4">Top Products (30 Days)</h3>
+          {(topProducts && topProducts.length > 0) ? (
+            <ResponsiveContainer width="100%" height={250}>
+              <PieChart>
+                <Pie data={topProducts} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={85} innerRadius={40} label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine={false} fontSize={11}>
+                  {topProducts.map((_, i) => (
+                    <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip formatter={(v, name) => [`${v} sold`, name]} />
+              </PieChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-[250px] flex items-center justify-center text-gray-400">No product data yet</div>
+          )}
         </motion.div>
 
+        {/* Revenue Bar Chart */}
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="glass-card lg:col-span-2">
-          <h3 className="font-bold mb-4">Revenue Overview</h3>
-          <ResponsiveContainer width="100%" height={250}>
-            <BarChart data={salesChart || defaultSalesChart}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-              <XAxis dataKey="name" stroke="#9ca3af" />
-              <YAxis stroke="#9ca3af" />
-              <Tooltip />
-              <Bar dataKey="sales" fill="#D46D25" radius={[8, 8, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          <h3 className="font-bold mb-4">Daily Orders & Revenue</h3>
+          {(salesChart && salesChart.length > 0) ? (
+            <ResponsiveContainer width="100%" height={250}>
+              <BarChart data={salesChart}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                <XAxis dataKey="name" stroke="#9ca3af" fontSize={12} />
+                <YAxis yAxisId="left" stroke="#9ca3af" fontSize={12} tickFormatter={v => `₱${(v/1000).toFixed(0)}k`} />
+                <YAxis yAxisId="right" orientation="right" stroke="#9ca3af" fontSize={12} />
+                <Tooltip formatter={(v, name) => name === 'Orders' ? v : formatCurrency(v)} />
+                <Legend />
+                <Bar yAxisId="left" dataKey="sales" name="Revenue" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                <Bar yAxisId="right" dataKey="orders" name="Orders" fill="#22c55e" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-[250px] flex items-center justify-center text-gray-400">No data yet</div>
+          )}
         </motion.div>
       </div>
 
       {/* Low Stock Warning */}
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="glass-card">
-        <h3 className="font-bold mb-4 text-red-500">⚠️ Low Stock Warning</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {[
-            { name: 'Coffee Beans', qty: 2, unit: 'kg' },
-            { name: 'Milk', qty: 5, unit: 'liters' },
-            { name: 'Sugar', qty: 3, unit: 'kg' },
-          ].map(item => (
-            <div key={item.name} className="flex items-center justify-between p-3 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900">
-              <span className="text-sm font-medium">{item.name}</span>
-              <span className="text-sm text-red-500 font-bold">{item.qty} {item.unit}</span>
-            </div>
-          ))}
-        </div>
-      </motion.div>
+      {statsData.low_stock && statsData.low_stock.length > 0 && (
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="glass-card">
+          <h3 className="font-bold mb-4 text-red-500">⚠️ Low Stock Warning</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {statsData.low_stock.map(item => (
+              <div key={item.name} className="flex items-center justify-between p-3 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900">
+                <div>
+                  <span className="text-sm font-medium">{item.name}</span>
+                  <p className="text-xs text-gray-500">Min: {item.min_stock} {item.unit}</p>
+                </div>
+                <span className="text-sm text-red-500 font-bold">{item.quantity} {item.unit}</span>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+      )}
+
+      {/* Top Products List */}
+      {topProducts && topProducts.length > 0 && (
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="glass-card">
+          <h3 className="font-bold mb-4">🏆 Best Sellers (30 Days)</h3>
+          <div className="space-y-2">
+            {topProducts.map((item, i) => (
+              <div key={i} className="flex items-center justify-between p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50">
+                <div className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm">#{i + 1}</span>
+                  <span className="font-medium text-sm">{item.name}</span>
+                </div>
+                <div className="text-right">
+                  <p className="font-bold text-sm text-primary">{formatCurrency(item.revenue)}</p>
+                  <p className="text-xs text-gray-400">{item.value} sold</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+      )}
     </div>
+  )
+}
+
+function StatCard({ label, value, icon, color }) {
+  return (
+    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="glass-card flex items-center gap-4">
+      <div className={`w-12 h-12 rounded-xl ${color} flex items-center justify-center text-white text-xl shadow-lg`}>
+        {icon}
+      </div>
+      <div>
+        <p className="text-xs text-gray-500">{label}</p>
+        <p className="text-lg font-bold">{value}</p>
+      </div>
+    </motion.div>
   )
 }

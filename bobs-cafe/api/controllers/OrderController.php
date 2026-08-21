@@ -61,13 +61,26 @@ class OrderController {
 
             // Insert items and deduct ingredients
             $itemStmt = $db->prepare("INSERT INTO order_items (order_id, product_id, quantity, price) VALUES (?, ?, ?, ?)");
-            $recipeStmt = $db->prepare("SELECT * FROM recipes WHERE product_id = ?");
+            $recipeStmt = $db->prepare("SELECT r.*, i.name as ingredient_name, i.quantity as available FROM recipes r JOIN ingredients i ON i.id = r.ingredient_id WHERE r.product_id = ?");
             $deductStmt = $db->prepare("UPDATE ingredients SET quantity = quantity - ? WHERE id = ?");
 
+            // First, validate all ingredients have sufficient stock
+            foreach ($data['items'] as $item) {
+                $recipeStmt->execute([$item['product_id']]);
+                $recipes = $recipeStmt->fetchAll();
+                foreach ($recipes as $recipe) {
+                    $needed = $recipe['quantity'] * $item['quantity'];
+                    if ($recipe['available'] < $needed) {
+                        throw new Exception("Insufficient stock for ingredient: {$recipe['ingredient_name']}");
+                    }
+                }
+            }
+
+            // All checks passed, now insert and deduct
             foreach ($data['items'] as $item) {
                 $itemStmt->execute([$orderId, $item['product_id'], $item['quantity'], $item['price']]);
 
-                // Deduct ingredients based on recipe (skip if no recipe)
+                // Deduct ingredients based on recipe
                 $recipeStmt->execute([$item['product_id']]);
                 $recipes = $recipeStmt->fetchAll();
                 foreach ($recipes as $recipe) {
@@ -79,6 +92,12 @@ class OrderController {
             $receiptNumber = 'RC-' . date('ymd') . '-' . str_pad($orderId, 4, '0', STR_PAD_LEFT);
             $db->prepare("INSERT INTO receipts (order_id, receipt_number, created_at) VALUES (?, ?, NOW())")
                ->execute([$orderId, $receiptNumber]);
+
+            // Record production for each item
+            $prodStmt = $db->prepare("INSERT INTO productions (product_id, quantity, status, produced_at, created_at) VALUES (?, ?, 'completed', NOW(), NOW())");
+            foreach ($data['items'] as $item) {
+                $prodStmt->execute([$item['product_id'], $item['quantity']]);
+            }
 
             $db->commit();
             echo json_encode([
@@ -138,6 +157,16 @@ class OrderController {
             $params = [$data['payment_method'], $data['reference_number'], $data['cash_received']];
             $params = array_merge($params, $orderIds);
             $stmt->execute($params);
+
+            // Record production for each order's items
+            $itemStmt = $db->prepare("SELECT product_id, quantity FROM order_items WHERE order_id IN ({$placeholders})");
+            $itemStmt->execute($orderIds);
+            $items = $itemStmt->fetchAll();
+
+            $prodStmt = $db->prepare("INSERT INTO productions (product_id, quantity, status, produced_at, created_at) VALUES (?, ?, 'completed', NOW(), NOW())");
+            foreach ($items as $item) {
+                $prodStmt->execute([$item['product_id'], $item['quantity']]);
+            }
 
             $db->commit();
             echo json_encode(['message' => 'Table payment processed']);
@@ -232,13 +261,25 @@ class OrderController {
 
                 // Insert order items and deduct ingredients
                 $itemStmt = $db->prepare("INSERT INTO order_items (order_id, product_id, quantity, price) VALUES (?, ?, ?, ?)");
-                $recipeStmt = $db->prepare("SELECT * FROM recipes WHERE product_id = ?");
+                $recipeStmt = $db->prepare("SELECT r.*, i.name as ingredient_name, i.quantity as available FROM recipes r JOIN ingredients i ON i.id = r.ingredient_id WHERE r.product_id = ?");
                 $deductStmt = $db->prepare("UPDATE ingredients SET quantity = quantity - ? WHERE id = ?");
 
+                // Validate stock first
+                foreach ($items as $item) {
+                    $recipeStmt->execute([$item['product_id']]);
+                    $recipes = $recipeStmt->fetchAll();
+                    foreach ($recipes as $recipe) {
+                        $needed = $recipe['quantity'] * $item['quantity'];
+                        if ($recipe['available'] < $needed) {
+                            throw new Exception("Insufficient stock for ingredient: {$recipe['ingredient_name']}");
+                        }
+                    }
+                }
+
+                // All checks passed, insert and deduct
                 foreach ($items as $item) {
                     $itemStmt->execute([$orderId, $item['product_id'], $item['quantity'], $item['price']]);
 
-                    // Deduct ingredients
                     $recipeStmt->execute([$item['product_id']]);
                     foreach ($recipeStmt->fetchAll() as $recipe) {
                         $deductStmt->execute([$recipe['quantity'] * $item['quantity'], $recipe['ingredient_id']]);
@@ -261,6 +302,14 @@ class OrderController {
             if (!$existing->fetch()) {
                 $db->prepare("INSERT INTO receipts (order_id, receipt_number, created_at) VALUES (?, ?, NOW())")
                    ->execute([$orderId, $receiptNumber]);
+            }
+
+            // Record production for each item in this order
+            $orderItems = $db->prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ?");
+            $orderItems->execute([$orderId]);
+            $prodStmt = $db->prepare("INSERT INTO productions (product_id, quantity, status, produced_at, created_at) VALUES (?, ?, 'completed', NOW(), NOW())");
+            foreach ($orderItems->fetchAll() as $item) {
+                $prodStmt->execute([$item['product_id'], $item['quantity']]);
             }
 
             $db->commit();
